@@ -1,0 +1,9 @@
+# Ignore all .env files
+*.env
+
+# Ignore all .jsonl files
+*.jsonl
+
+# Ignore content folder at any level
+content/
+**/content/

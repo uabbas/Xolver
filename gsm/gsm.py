@@ -6,11 +6,18 @@ import subprocess
 import tempfile
 import os
 import pickle
+import time
 from typing import List, Dict, Any
 from rank_bm25 import BM25Okapi
 import nltk
 from nltk.tokenize import word_tokenize
 from datasets import load_dataset
+from tqdm import tqdm
+import logging
+
+# Set up logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 nltk.download('punkt')
 try:
@@ -90,18 +97,113 @@ problem. Here is the response for which the answer you have to extract:
 Please extract the answer which should be a single numerical number inside from the \\boxed{{answer}} block from the response.
 """
 
-# ========== UTILS ==========
-client = openai.OpenAI(
-  api_key= ''  # Replace with your actual key
+# ========== UTILS WITH RETRY LOGIC ==========
+client = openai.AzureOpenAI(
+  api_key= os.environ["AZURE_OPENAI_KEY"],
+  azure_endpoint= os.environ["AZURE_OPENAI_ENDPOINT"],
+  api_version= os.environ["AZURE_OPENAI_API_VERSION"],
 )
 
-def call_openai(messages: List[Dict[str, str]], model="gpt-4", temperature=0.2):
-    response = client.chat.completions.create(
-        model=model,
-        messages=messages,
-        temperature=temperature,
-    )
-    return response.choices[0].message.content
+fanar_client = openai.OpenAI(
+    base_url = os.environ['FANAR_END_POINT'],
+    api_key = os.environ['FANAR_API_KEY']
+)
+
+def exponential_backoff(attempt: int, base_delay: float = 1.0, max_delay: float = 60.0) -> float:
+    """Calculate exponential backoff delay with jitter"""
+    delay = min(base_delay * (2 ** attempt), max_delay)
+    # Add jitter to avoid thundering herd
+    jitter = random.uniform(0.1, 0.3) * delay
+    return delay + jitter
+
+def call_fanar_with_retry(messages: List[Dict[str, str]], model="Fanar-C-1-8.7B", temperature=0.2, max_retries=3):
+    """Call Fanar API with retry logic and exponential backoff"""
+    for attempt in range(max_retries + 1):
+        try:
+            response = fanar_client.chat.completions.create(
+                model=model,
+                messages=messages,
+                temperature=temperature,
+            )
+            return response.choices[0].message.content
+        
+        except openai.RateLimitError as e:
+            if attempt == max_retries:
+                logger.error(f"Rate limit exceeded after {max_retries} retries: {e}")
+                raise
+            delay = exponential_backoff(attempt)
+            logger.warning(f"Rate limit hit, retrying in {delay:.2f}s (attempt {attempt + 1}/{max_retries + 1})")
+            time.sleep(delay)
+        
+        except openai.APIError as e:
+            if attempt == max_retries:
+                logger.error(f"API error after {max_retries} retries: {e}")
+                raise
+            delay = exponential_backoff(attempt, base_delay=2.0)
+            logger.warning(f"API error, retrying in {delay:.2f}s (attempt {attempt + 1}/{max_retries + 1}): {e}")
+            time.sleep(delay)
+        
+        except openai.APIConnectionError as e:
+            if attempt == max_retries:
+                logger.error(f"Connection error after {max_retries} retries: {e}")
+                raise
+            delay = exponential_backoff(attempt, base_delay=1.5)
+            logger.warning(f"Connection error, retrying in {delay:.2f}s (attempt {attempt + 1}/{max_retries + 1}): {e}")
+            time.sleep(delay)
+        
+        except Exception as e:
+            logger.error(f"Unexpected error calling Fanar API: {e}")
+            if attempt == max_retries:
+                raise
+            delay = exponential_backoff(attempt, base_delay=1.0)
+            logger.warning(f"Unexpected error, retrying in {delay:.2f}s (attempt {attempt + 1}/{max_retries + 1})")
+            time.sleep(delay)
+
+def call_openai_with_retry(messages: List[Dict[str, str]], model="gpt-5-chat", temperature=0.2, max_retries=3):
+    """Call OpenAI API with retry logic and exponential backoff"""
+    for attempt in range(max_retries + 1):
+        try:
+            response = client.chat.completions.create(
+                model=model,
+                messages=messages,
+                temperature=temperature,
+            )
+            return response.choices[0].message.content
+        
+        except openai.RateLimitError as e:
+            if attempt == max_retries:
+                logger.error(f"Rate limit exceeded after {max_retries} retries: {e}")
+                raise
+            delay = exponential_backoff(attempt)
+            logger.warning(f"Rate limit hit, retrying in {delay:.2f}s (attempt {attempt + 1}/{max_retries + 1})")
+            time.sleep(delay)
+        
+        except openai.APIError as e:
+            if attempt == max_retries:
+                logger.error(f"API error after {max_retries} retries: {e}")
+                raise
+            delay = exponential_backoff(attempt, base_delay=2.0)
+            logger.warning(f"API error, retrying in {delay:.2f}s (attempt {attempt + 1}/{max_retries + 1}): {e}")
+            time.sleep(delay)
+        
+        except openai.APIConnectionError as e:
+            if attempt == max_retries:
+                logger.error(f"Connection error after {max_retries} retries: {e}")
+                raise
+            delay = exponential_backoff(attempt, base_delay=1.5)
+            logger.warning(f"Connection error, retrying in {delay:.2f}s (attempt {attempt + 1}/{max_retries + 1}): {e}")
+            time.sleep(delay)
+        
+        except Exception as e:
+            logger.error(f"Unexpected error calling OpenAI API: {e}")
+            if attempt == max_retries:
+                raise
+            delay = exponential_backoff(attempt, base_delay=1.0)
+            logger.warning(f"Unexpected error, retrying in {delay:.2f}s (attempt {attempt + 1}/{max_retries + 1})")
+            time.sleep(delay)
+
+# Use Fanar by default
+call_llm = call_fanar_with_retry
 
 def extract_roles(planner_response: str, m: int) -> List[str]:
     roles = []
@@ -211,7 +313,7 @@ def model_self_recall(problem: str, task_type: str) -> str:
     """
 
     messages = [{"role": "user", "content": recall_prompt}]
-    recall_response = call_openai(messages)
+    recall_response = call_llm(messages)
     return recall_response.strip()
 
 class SharedMemory:
@@ -229,172 +331,182 @@ def extract_ground_truth_number(gt_answer: str) -> str:
         return match.group(1).strip()
     return gt_answer.strip()
 
-# ========== MAIN LOOP ==========
+# ========== MAIN LOOP WITH PROGRESS BAR ==========
 
 def main():
     agents = 2
     rounds = 2
     m = agents
 
-    episodic_memory = EpisodicMemory(memory_file="/content/episodic_memory.json")
+    episodic_memory = EpisodicMemory(memory_file="content/episodic_memory.jsonl")
 
     def read_jsonl(path):
         with open(path) as f:
             return [json.loads(line) for line in f if line.strip()]
 
-    questions = read_jsonl("/content/test.json")
+    questions = read_jsonl("content/test.jsonl")
     random.shuffle(questions)
 
     all_responses = []
+    correct_count = 0
 
-    for data in questions[:1]:
+    # Main progress bar for all problems
+    main_pbar = tqdm(questions, desc="Solving Problems", unit="problem")
+    
+    for problem_idx, data in enumerate(main_pbar):
         problem = data['question']
         answer = data.get('answer', None)
         task_type = "math"
         shared_memory = SharedMemory(m)
-        print(f"\n=== Solving problem ===\n{problem}\n")
+        
+        # Update main progress bar description with current stats
+        accuracy = (correct_count / (problem_idx + 1)) * 100 if problem_idx > 0 else 0
+        main_pbar.set_description(f"Problems (Acc: {accuracy:.1f}%)")
 
-        planner_prompt = PLANNER_PROMPT.format(task_type=task_type, problem=problem, m=m)
-        planner_context = [{"role": "user", "content": planner_prompt}]
-        planner_response = call_openai(planner_context)
-        print("Planner response:\n", planner_response)
+        try:
+            # Planning phase
+            planner_prompt = PLANNER_PROMPT.format(task_type=task_type, problem=problem, m=m)
+            planner_context = [{"role": "user", "content": planner_prompt}]
+            planner_response = call_llm(planner_context)
 
-        roles = extract_roles(planner_response, m)
-        if len(roles) < m:
-            roles = [f"expert agent {i+1}" for i in range(m)]
-        print(f"Assigned roles: {roles}")
+            roles = extract_roles(planner_response, m)
+            if len(roles) < m:
+                roles = [f"expert agent {i+1}" for i in range(m)]
 
-        agent_responses = [""] * m
-        judge_responses = [""] * m
+            agent_responses = [""] * m
+            judge_responses = [""] * m
 
-        external_retrieval = episodic_memory.retrieve(problem)
+            external_retrieval = episodic_memory.retrieve(problem)
 
-        for iteration in range(rounds):
-            new_entries = []
+            # Rounds progress bar
+            rounds_pbar = tqdm(range(rounds), desc="Iterations", leave=False, unit="round")
+            
+            for iteration in rounds_pbar:
+                rounds_pbar.set_description(f"Round {iteration + 1}/{rounds}")
+                
+                new_entries = []
 
-            # Build response_store from shared memory
-            response_store_text = "\n".join(
-                f"Agent: {entry['agent']}\nResponse: {entry['response']}\nScore: {entry['score']}\n"
-                for entry in shared_memory.memory
-            )
-            if not response_store_text:
-                response_store_text = "None"
-
-            #print("=== Current Shared Memory ===")
-            #print(response_store_text)
-
-            for i, role in enumerate(roles):
-                prev_response = agent_responses[i]
-
-                if external_retrieval:
-                    # Format external retrieval
-                    external_retrieval_text = "\n\n".join(
-                        f"Problem:\n{entry['problem']}\n\nResponse:\n{entry['solution']}"
-                        for entry in external_retrieval
-                    )
-                    self_retrieval_text = "None"
-                    """
-                    print("\nExternal Retrieval Entries:")
-                    if external_retrieval:
-                        for idx, entry in enumerate(external_retrieval):
-                            prob_snippet = entry['problem'][:150] + ("..." if len(entry['problem']) > 150 else "")
-                            resp_snippet = entry['solution'][:300] + ("..." if len(entry['solution']) > 300 else "")
-                            print(f"{idx + 1}. Problem: {prob_snippet}")
-                            print(f"   Solution: {resp_snippet}\n")
-                    else:
-                        print("None")
-                    print()
-                    """
-                else:
-                    recall_text = model_self_recall(problem, task_type)
-                    external_retrieval_text = "None"
-                    self_retrieval_text = recall_text
-                    """
-                    print("\nSelf Retrieval Entries:")
-                    problem_match = re.search(r"Problem:\s*(.*?)\n\nSolution:\s*(.*)", recall_text, re.DOTALL | re.IGNORECASE)
-                    if problem_match:
-                        recalled_problem = problem_match.group(1).strip()
-                        recalled_response = problem_match.group(2).strip()
-                    else:
-                        # fallback: print full recall_text as response only
-                        recalled_problem = "(unknown)"
-                        recalled_response = recall_text.strip()
-
-                    prob_snippet = recalled_problem[:150] + ("..." if len(recalled_problem) > 150 else "")
-                    resp_snippet = recalled_response[:300] + ("..." if len(recalled_response) > 300 else "")
-                    print(f"1. Problem: {prob_snippet}")
-                    print(f"   Solution: {resp_snippet}\n")
-                    """
-
-                dynamic_prompt = DYNAMIC_AGENT_PROMPT.format(
-                    role=role,
-                    task_type=task_type,
-                    problem=problem,
-                    external_retrieval=external_retrieval_text,
-                    self_retrieval=self_retrieval_text,
-                    prev_response=prev_response if prev_response else "None",
-                    response_store=response_store_text
+                # Build response_store from shared memory
+                response_store_text = "\n".join(
+                    f"Agent: {entry['agent']}\nResponse: {entry['response']}\nScore: {entry['score']}\n"
+                    for entry in shared_memory.memory
                 )
-                messages = [{"role": "user", "content": dynamic_prompt}]
-                response = call_openai(messages)
-                print(f"Agent ({role}) response (iteration {iteration}):\n{response}")
+                if not response_store_text:
+                    response_store_text = "None"
 
-                judge_prompt = JUDGE_PROMPT.format(task_type=task_type, problem=problem, candidate_response=response)
-                score_str = call_openai([{"role": "user", "content": judge_prompt}])
-                score = parse_score(score_str)
-                print(f"Judge scored agent {role} response: {score} (Judge comment: {score_str[:100]}...)")
+                # Agents progress bar
+                agents_pbar = tqdm(enumerate(roles), desc="Agents", leave=False, total=len(roles), unit="agent")
+                
+                for i, role in agents_pbar:
+                    agents_pbar.set_description(f"Agent: {role[:20]}...")
+                    
+                    prev_response = agent_responses[i]
 
-                agent_responses[i] = response
-                judge_responses[i] = score_str
+                    if external_retrieval:
+                        # Format external retrieval
+                        external_retrieval_text = "\n\n".join(
+                            f"Problem:\n{entry['problem']}\n\nResponse:\n{entry['solution']}"
+                            for entry in external_retrieval
+                        )
+                        self_retrieval_text = "None"
+                    else:
+                        recall_text = model_self_recall(problem, task_type)
+                        external_retrieval_text = "None"
+                        self_retrieval_text = recall_text
 
-                shared_memory.update([{
-                    "agent": role,
-                    "response": response,
-                    "score": score
-                }])
+                    # Agent response
+                    dynamic_prompt = DYNAMIC_AGENT_PROMPT.format(
+                        role=role,
+                        task_type=task_type,
+                        problem=problem,
+                        external_retrieval=external_retrieval_text,
+                        self_retrieval=self_retrieval_text,
+                        prev_response=prev_response if prev_response else "None",
+                        response_store=response_store_text
+                    )
+                    messages = [{"role": "user", "content": dynamic_prompt}]
+                    response = call_llm(messages)
 
-            #scores = [entry['score'] for entry in shared_memory.memory]
-            #if len(scores) == m and all(score == 1 for score in scores):
-            #    print(f"All agents scored 1 in iteration {iteration}. Early stopping.")
-            #    break
+                    # Judge response
+                    judge_prompt = JUDGE_PROMPT.format(task_type=task_type, problem=problem, candidate_response=response)
+                    score_str = call_llm([{"role": "user", "content": judge_prompt}])
+                    score = parse_score(score_str)
 
-        if shared_memory.memory:
-            best_entry = max(shared_memory.memory, key=lambda x: x["score"])
-        else:
-            best_entry = {"response": agent_responses[0] if agent_responses else ""}
+                    agent_responses[i] = response
+                    judge_responses[i] = score_str
 
-        verifier_prompt = VERIFIER_PROMPT.format(task_type=task_type, response=best_entry["response"])
-        final_answer = call_openai([{"role": "user", "content": verifier_prompt}])
-        print(f"Final Answer Extracted:\n{final_answer}")
+                    shared_memory.update([{
+                        "agent": role,
+                        "response": response,
+                        "score": score
+                    }])
 
-        # Update episodic memory with new experience
-        episodic_memory.update(problem, response)
-        episodic_memory.save_memory("/content/episodic_memory.json")
+                agents_pbar.close()
+            rounds_pbar.close()
 
-        if answer is not None:
-          gt_final = extract_ground_truth_number(answer)
-          norm_final = str(final_answer).strip().lower()
-          norm_answer = str(gt_final).strip().lower()
+            # Get best response and extract final answer
+            if shared_memory.memory:
+                best_entry = max(shared_memory.memory, key=lambda x: x["score"])
+            else:
+                best_entry = {"response": agent_responses[0] if agent_responses else ""}
 
-          is_correct = 0
-          if norm_final == norm_answer:
-              is_correct = 1
+            verifier_prompt = VERIFIER_PROMPT.format(task_type=task_type, response=best_entry["response"])
+            final_answer = call_llm([{"role": "user", "content": verifier_prompt}])
 
-        print(f"Ground Truth Answer: {gt_final}")
-        print(f"Answer Match: {'Yes' if is_correct else 'No'}")
+            # Update episodic memory with new experience
+            episodic_memory.update(problem, response)
+            episodic_memory.save_memory("content/episodic_memory.json")
+
+            # Check correctness
+            is_correct = 0
+            gt_final = "N/A"
+            if answer is not None:
+                gt_final = extract_ground_truth_number(answer)
+                norm_final = str(final_answer).strip().lower()
+                norm_answer = str(gt_final).strip().lower()
+                is_correct = 1 if norm_final == norm_answer else 0
+
+            if is_correct == 1:
+                correct_count += 1
+
+            all_responses.append({
+                "problem": problem,
+                "planner_response": planner_response,
+                "...\ndynamic_agent_responses(upon convergence)": agent_responses,
+                "...\njudge_responses(upon convergence)": judge_responses,
+                "shared_memory": shared_memory.memory,
+                "final_answer": final_answer,
+                "ground_truth": gt_final,
+                "is_correct": is_correct
+            })
+
+        except Exception as e:
+            logger.error(f"Error processing problem {problem_idx + 1}: {e}")
+            # Add failed response to maintain consistency
+            all_responses.append({
+                "problem": problem,
+                "planner_response": f"ERROR: {str(e)}",
+                "final_answer": "ERROR",
+                "ground_truth": extract_ground_truth_number(answer) if answer else "N/A",
+                "is_correct": 0,
+                "error": str(e)
+            })
+            continue
+
+    main_pbar.close()
+
+    # Calculate final accuracy
+    accuracy = sum(1 for resp in all_responses if resp.get("is_correct") == 1) / len(all_responses) if all_responses else 0
+    print(f"\n=== Final Results ===")
+    print(f"Total Problems: {len(all_responses)}")
+    print(f"Correct: {correct_count}")
+    print(f"Overall Accuracy: {accuracy*100:.2f}%")
     
-        all_responses.append({
-            "problem": problem,
-            "planner_response":planner_response,
-            "...\ndynamic_agent_responses(upon convergence)": agent_responses,
-            "...\njudge_responses(upon convergence)": judge_responses,
-            "shared_memory": shared_memory.memory,
-            "final_answer": final_answer
-        })
-
     # Save all responses to a pickle file
-    with open("/content/all_responses.pkl", "wb") as f:
+    with open("content/all_responses.pkl", "wb") as f:
         pickle.dump(all_responses, f)
+    
+    print(f"Results saved to content/all_responses.pkl")
 
 if __name__ == "__main__":
     main()
