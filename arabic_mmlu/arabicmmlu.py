@@ -87,12 +87,6 @@ PLANNER_PROMPT_AR = """
 أنت خبير في التخطيط لحل أسئلة {task_type} في مجال {subject}. إليك السؤال الذي يجب التخطيط له:
 {problem}
 
-مثال على التفكير الجيد:
-السؤال: ما هو العنصر الكيميائي الذي رمزه Au؟
-A. الفضة  B. الذهب  C. النحاس  D. الحديد
-
-التحليل: رمز Au يأتي من الاسم اللاتيني للذهب "Aurum". هذا سؤال في الكيمياء الأساسية.
-الإجابة: B
 
 أولاً، اقترح أكثر من {m} أدوار متخصصة مناسبة لمجال {subject} مع تسمية "الأدوار المتخصصة" لحل المسألة بشكل تعاوني مع
 التبرير لكل دور. اكتب الأدوار بوضوح، على سبيل المثال:
@@ -112,55 +106,42 @@ m. اسم الدور: التبرير...
 """
 
 DYNAMIC_AGENT_PROMPT_AR = """
-أنت {role} متخصص في {subject}. مهمتك حل سؤال اختيار من متعدد بدقة وتفكير عميق.
-
-السؤال المطلوب حله:
+أنت {role}. مهمتك هي حل مشكلة من نوع {task_type}. هذه هي المشكلة التي عليك حلها:
 {problem}
 
-مثال على الحل الصحيح:
-السؤال: في أي عام تم فتح القسطنطينية؟
-A. 1453م  B. 1492م  C. 1517م  D. 1571م
-التحليل: فتح السلطان العثماني محمد الفاتح القسطنطينية في عام 1453م، منهياً الإمبراطورية البيزنطية.
-الإجابة النهائية: \\boxed{{A}}
-
-أسئلة مشابهة للمراجعة:
+لقد تم تزويدك أيضًا بعدد من المشكلات المماثلة للمشكلة أعلاه مع أسبابها وحلولها لمساعدتك في حل المشكلة الحالية. هذه هي المشكلات المماثلة التي تم تزويدك بها:
 {external_retrieval}
 {self_retrieval}
 
-ردك السابق (إن وجد):
+وهذه كانت استجابتك الأصلية:
 {prev_response}
 
-ردود الخبراء الآخرين:
+وهنا أيضًا أبرز الاستجابات مع نتائج التنفيذ من سجل الاستجابات:
 {response_store}
 
-تعليمات الحل:
-1. اقرأ السؤال بعناية وحدد المجال المطلوب
-2. حلل كل خيار بدقة
-3. استخدم معرفتك المتخصصة في {subject}
-4. راعِ السياق الثقافي والديني عند الحاجة
-5. قارن مع الردود السابقة وتعلم من الأخطاء
-6. اكتب تحليلاً واضحاً ومنطقياً
+فكر بعناية في الأخطاء التي وقعت فيها، مع الرجوع إلى الاستجابات في سجل الاستجابات. ثم حاول تصحيح الحل، مع إنتاج رد لاحق يتضمن حلًا يتم تنفيذه وتقييمه مرة أخرى. يمكنك استخدام أداة Python لتنفيذ الحسابات أثناء الرد على الحل إذا لزم الأمر.
 
-يجب أن تنتهي إجابتك بـ: الإجابة النهائية: \\boxed{{الخيار}} حيث الخيار هو A أو B أو C أو D.
+تأكد من وضع إجابتك النهائية، والتي يجب أن تكون رقمًا وحيدًا، داخل كتلة \\boxed{{answer}} مع الحل الكامل (في خطوة الإجابة النهائية).
+
 """
 
 JUDGE_PROMPT_AR = """
-أنت حكم. مهمتك تقييم الحل المرشح لسؤال {task_type}. إليك السؤال الذي تحتاج لتقييم الحل المرشح له:
+أنت حكم. مهمتك هي تقييم الحل المقدم لمشكلة من نوع {task_type}. هذه هي المشكلة التي عليك تقييم الحل المقدم لها:
 {problem}
 
-وهذا هو الرد المرشح للتقييم:
+وهذه هي استجابة المرشح التي عليك تقييمها:
 {candidate_response}
 
-يرجى إنتاج درجة مع تسمية "الدرجة" (إذا كان الرد صحيحاً، يجب أن تكون 1 وإلا يجب أن تكون 0) مع التبرير
-وراء حكمك على الحل المرشح للمسألة.
+يرجى إنتاج نتيجة مع تسمية "الدرجة" (إذا كانت الاستجابة صحيحة، تكون الدرجة 1، وإلا فـ 0) مع توضيح السبب وراء حكمك على الحل المقدم للمشكلة.
+
 """
 
 VERIFIER_PROMPT_AR = """
-أنت مستخرج إجابات. مهمتك استخراج الإجابة من الرد على سؤال {task_type}.
-إليك الرد الذي تحتاج لاستخراج الإجابة منه:
+أنت مستخرج للإجابات. مهمتك هي استخراج الإجابة من الاستجابة لمشكلة من نوع {task_type}. هذه هي الاستجابة التي عليك استخراج الإجابة منها:
 {response}
 
-يرجى استخراج الإجابة التي يجب أن تكون خيار واحد (A أو B أو C أو D) من داخل كتلة \\boxed{{answer}} من الرد.
+يرجى استخراج الإجابة، والتي يجب أن تكون رقمًا وحيدًا، من كتلة \\boxed{{answer}} الموجودة في الاستجابة.
+
 """
 
 # --------- Helpers & Memory classes (kept behavior) ----------
@@ -331,26 +312,13 @@ class SharedMemory:
 
 
 def format_question(question_data: Dict[str, Any]) -> str:
+
     """Format question for MMMLU dataset structure"""
-    question = question_data.get('question', '')
-    choices = question_data.get('choices', [])
-    
-    if not choices and len(question_data.get('options', [])) == 4:
-        # Alternative format - might have 'options' instead of 'choices'
-        choices = question_data.get('options', [])
-    
-    if len(choices) >= 4:
-        formatted_choices = []
-        for i, choice in enumerate(choices[:4]):
-            letter = chr(ord('A') + i)
-            formatted_choices.append(f"{letter}. {choice}")
-        formatted = f"{question}\n\n" + "\n".join(formatted_choices)
-    else:
-        # Fallback if choices are stored differently
-        formatted = question
-        for choice in ['A', 'B', 'C', 'D']:
-            if choice in question_data:
-                formatted += f"\n{choice}. {question_data[choice]}"
+    question = question_data.get('Question', '')
+    formatted = question
+    for choice in ['A', 'B', 'C', 'D']:
+        if choice in question_data:
+            formatted += f"\n{choice}. {question_data[choice]}"
     
     return formatted
 
@@ -482,7 +450,6 @@ def process_config(config: str, args) -> Dict[str, Any]:
 
     # Setup per-config verbose logger/handler if requested
     cfg_logger = logging.getLogger(f"{__name__}.{config}")
-    # avoid adding multiple handlers on repeated calls
     handler_added = False
     verbose_handler = None
     if args.verbose:
@@ -492,24 +459,23 @@ def process_config(config: str, args) -> Dict[str, Any]:
         verbose_handler.setLevel(logging.DEBUG)
         formatter = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
         verbose_handler.setFormatter(formatter)
-        # prevent duplicate handlers
         if not any(isinstance(h, logging.FileHandler) and getattr(h, "baseFilename", "") == verbose_log_file
                    for h in cfg_logger.handlers):
             cfg_logger.addHandler(verbose_handler)
             handler_added = True
         cfg_logger.propagate = False
-        cfg_logger.debug("Verbose logging enabled for config '%s' -> %s", config, verbose_log_file)
+        cfg_logger.debug("=" * 100)
+        cfg_logger.debug("VERBOSE LOGGING ENABLED FOR CONFIG: %s", config)
+        cfg_logger.debug("Log file: %s", verbose_log_file)
+        cfg_logger.debug("=" * 100)
     else:
-        # keep default level for config logger
         cfg_logger.setLevel(logger.level)
 
     memory_file = args.memory_file or os.path.join(config_output, f"{config}_mmmlu_memory.json")
     episodic_memory = EpisodicMemory(memory_file=memory_file)
 
     try:
-        
         dataset = load_dataset("openai/MMMLU", 'AR_XY', split="test")
-        # Filter the dataset to load only the category found in the user passed config variable
         category = config
         if category:
             dataset = dataset.filter(lambda x: x['Subject'] == category)
@@ -518,7 +484,6 @@ def process_config(config: str, args) -> Dict[str, Any]:
             print(f"Loaded dataset for config '{config}' with {len(dataset)} problems (no category filtering).")
     except Exception as e:
         logger.error(f"[{config}] Failed to load openai/MMMLU config={config}: {e}")
-        # remove handler if we added it
         if handler_added and verbose_handler:
             cfg_logger.removeHandler(verbose_handler)
         return {"total_problems": 0, "correct": 0, "accuracy": 0.0, "error": str(e)}
@@ -531,7 +496,7 @@ def process_config(config: str, args) -> Dict[str, Any]:
     all_responses = []
     correct_count = 0
 
-    use_tqdm = not args.parallel  # disable inner progress bars when parallel to keep console clean
+    use_tqdm = not args.parallel
 
     if use_tqdm:
         main_iter = enumerate(tqdm(questions, desc=f"Solving ({config})", unit="problem"))
@@ -540,17 +505,20 @@ def process_config(config: str, args) -> Dict[str, Any]:
 
     total = len(questions)
     for problem_idx, data in main_iter:
-        # if not using tqdm, data is actual entry when parallel; when using tqdm, enumerate yields (idx,item) already
-        if not use_tqdm:
-            # when not using tqdm we enumerated questions directly, so problem_idx is index, data is entry
-            pass
         formatted_problem = format_question(data)
+        
         if args.verbose:
-            cfg_logger.debug("Problem %d/%d - Formatted problem:\n%s", problem_idx + 1, total, formatted_problem)
-            cfg_logger.debug("-"*40)
-            cfg_logger.debug("Problem %d/%d - Ground truth data:\n%s", problem_idx + 1, total, json.dumps(data, ensure_ascii=False, indent=2))
-        correct_answer = data.get('answer', 0)  
-        # Convert numeric answer to letter
+            cfg_logger.debug("\n" + "=" * 100)
+            cfg_logger.debug("PROBLEM %d/%d - STARTING", problem_idx + 1, total)
+            cfg_logger.debug("=" * 100)
+            cfg_logger.debug("\n[FORMATTED PROBLEM]\n%s", formatted_problem)
+            cfg_logger.debug("\n" + "-" * 100)
+            cfg_logger.debug("[GROUND TRUTH DATA]")
+            cfg_logger.debug("-" * 100)
+            cfg_logger.debug("%s", json.dumps(data, ensure_ascii=False, indent=2))
+            cfg_logger.debug("-" * 100)
+        
+        correct_answer = data['Answer']
         if isinstance(correct_answer, int):
             correct_answer = chr(ord('A') + correct_answer)
         else:
@@ -562,18 +530,39 @@ def process_config(config: str, args) -> Dict[str, Any]:
         try:
             # Planner
             subject = get_subject_from_config(config)
-            planner_prompt = PLANNER_PROMPT_AR.format(task_type=task_type, problem=formatted_problem, m=args.agents, subject=subject)
+            concrete_task_type = f"{task_type} في مجال {subject}"
+            planner_prompt = PLANNER_PROMPT_AR.format(
+                task_type=concrete_task_type, 
+                problem=formatted_problem, 
+                m=args.agents, 
+                subject=subject
+            )
+            
+            if args.verbose:
+                cfg_logger.debug("\n" + "=" * 100)
+                cfg_logger.debug("STEP 1: PLANNER - Problem %d/%d", problem_idx + 1, total)
+                cfg_logger.debug("=" * 100)
+                cfg_logger.debug("\n[PLANNER PROMPT]\n%s", planner_prompt)
+                cfg_logger.debug("\n" + "-" * 100)
+                cfg_logger.debug("[CALLING PLANNER LLM...]")
+                cfg_logger.debug("-" * 100)
+            
             planner_context = [{"role": "user", "content": planner_prompt}]
             planner_response = call_llm(planner_context)
 
-            # verbose log planner response
             if args.verbose:
-                cfg_logger.debug("Problem %d/%d - Planner response:\n%s", problem_idx + 1, total, planner_response)
+                cfg_logger.debug("\n[PLANNER RESPONSE]\n%s", planner_response)
+                cfg_logger.debug("-" * 100)
 
             roles = extract_roles(planner_response, args.agents, subject)
-            print(roles)
             if len(roles) < args.agents:
                 roles = get_subject_specific_roles(subject, args.agents)
+
+            if args.verbose:
+                cfg_logger.debug("\n[EXTRACTED ROLES]")
+                for i, role in enumerate(roles, 1):
+                    cfg_logger.debug("  Role %d: %s", i, role)
+                cfg_logger.debug("-" * 100)
 
             agent_responses = [""] * args.agents
             judge_responses = [""] * args.agents
@@ -582,6 +571,12 @@ def process_config(config: str, args) -> Dict[str, Any]:
 
             # Rounds
             for iteration in range(args.rounds):
+                if args.verbose:
+                    cfg_logger.debug("\n" + "=" * 100)
+                    cfg_logger.debug("STEP 2: REASONING ROUND %d/%d - Problem %d/%d", 
+                                   iteration + 1, args.rounds, problem_idx + 1, total)
+                    cfg_logger.debug("=" * 100)
+                
                 # Build response_store
                 response_store_text = "\n".join(
                     f"الخبير: {entry['agent']}\nالرد: {entry['response']}\nالدرجة: {entry['score']}\n"
@@ -589,8 +584,9 @@ def process_config(config: str, args) -> Dict[str, Any]:
                 ) or "لا يوجد"
 
                 if args.verbose:
-                    cfg_logger.debug("Problem %d - Starting iteration %d. Response store:\n%s",
-                                     problem_idx + 1, iteration + 1, response_store_text)
+                    cfg_logger.debug("\n[RESPONSE STORE - Current State]")
+                    cfg_logger.debug("%s", response_store_text)
+                    cfg_logger.debug("-" * 100)
 
                 for i, role in enumerate(roles):
                     prev_response = agent_responses[i]
@@ -607,7 +603,7 @@ def process_config(config: str, args) -> Dict[str, Any]:
 
                     dynamic_prompt = DYNAMIC_AGENT_PROMPT_AR.format(
                         role=role,
-                        subject=subject,
+                        task_type=concrete_task_type,
                         problem=formatted_problem,
                         external_retrieval=external_retrieval_text,
                         self_retrieval=self_retrieval_text,
@@ -615,13 +611,43 @@ def process_config(config: str, args) -> Dict[str, Any]:
                         response_store=response_store_text
                     )
 
+                    if args.verbose:
+                        cfg_logger.debug("\n" + "-" * 100)
+                        cfg_logger.debug("AGENT %d/%d: %s (Round %d/%d)", 
+                                       i + 1, args.agents, role, iteration + 1, args.rounds)
+                        cfg_logger.debug("-" * 100)
+                        cfg_logger.debug("\n[AGENT PROMPT]\n%s", dynamic_prompt)
+                        cfg_logger.debug("\n" + "·" * 100)
+                        cfg_logger.debug("[CALLING AGENT LLM...]")
+                        cfg_logger.debug("·" * 100)
+
                     # Call agent
                     response = call_llm([{"role": "user", "content": dynamic_prompt}])
+                    
+                    if args.verbose:
+                        cfg_logger.debug("\n[AGENT RESPONSE]\n%s", response)
+                        cfg_logger.debug("·" * 100)
 
-                    # Judge evaluation of the agent's response
-                    judge_prompt = JUDGE_PROMPT_AR.format(task_type=task_type, problem=formatted_problem, candidate_response=response)
+                    # Judge evaluation
+                    judge_prompt = JUDGE_PROMPT_AR.format(
+                        task_type=concrete_task_type, 
+                        problem=formatted_problem, 
+                        candidate_response=response
+                    )
+                    
+                    if args.verbose:
+                        cfg_logger.debug("\n[JUDGE PROMPT]\n%s", judge_prompt)
+                        cfg_logger.debug("\n" + "·" * 100)
+                        cfg_logger.debug("[CALLING JUDGE LLM...]")
+                        cfg_logger.debug("·" * 100)
+                    
                     score_str = call_llm([{"role": "user", "content": judge_prompt}])
                     score = parse_score(score_str)
+
+                    if args.verbose:
+                        cfg_logger.debug("\n[JUDGE RESPONSE]\n%s", score_str)
+                        cfg_logger.debug("\n[PARSED SCORE]: %s", score)
+                        cfg_logger.debug("·" * 100)
 
                     agent_responses[i] = response
                     judge_responses[i] = score_str
@@ -632,14 +658,13 @@ def process_config(config: str, args) -> Dict[str, Any]:
                         "score": score
                     }])
 
-                    # verbose logs for each agent's response and judge output
-                    if args.verbose:
-                        cfg_logger.debug(
-                            "Problem %d - Iter %d - Agent %d ('%s') response:\n%s\nJudge output:\n%s\nParsed score: %s",
-                            problem_idx + 1, iteration + 1, i + 1, role, response, score_str, score
-                        )
-
             # Selection and verification
+            if args.verbose:
+                cfg_logger.debug("\n" + "=" * 100)
+                cfg_logger.debug("STEP 3: FINAL SELECTION & VERIFICATION - Problem %d/%d", 
+                               problem_idx + 1, total)
+                cfg_logger.debug("=" * 100)
+            
             if shared_memory.memory:
                 best_entry = max(shared_memory.memory, key=lambda x: x["score"])
                 best_response = best_entry["response"]
@@ -651,16 +676,30 @@ def process_config(config: str, args) -> Dict[str, Any]:
                 best_score = None
 
             if args.verbose:
-                cfg_logger.debug("Problem %d - Best entry selected: agent=%s score=%s\nresponse:\n%s",
-                                 problem_idx + 1, best_agent, best_score, best_response)
+                cfg_logger.debug("\n[BEST RESPONSE SELECTED]")
+                cfg_logger.debug("Agent: %s", best_agent)
+                cfg_logger.debug("Score: %s", best_score)
+                cfg_logger.debug("\n[BEST RESPONSE CONTENT]\n%s", best_response)
+                cfg_logger.debug("-" * 100)
 
-            verifier_prompt = VERIFIER_PROMPT_AR.format(task_type=task_type, response=best_response)
+            verifier_prompt = VERIFIER_PROMPT_AR.format(
+                task_type=concrete_task_type, 
+                response=best_response
+            )
+            
+            if args.verbose:
+                cfg_logger.debug("\n[VERIFIER PROMPT]\n%s", verifier_prompt)
+                cfg_logger.debug("\n" + "-" * 100)
+                cfg_logger.debug("[CALLING VERIFIER LLM...]")
+                cfg_logger.debug("-" * 100)
+            
             verifier_response = call_llm([{"role": "user", "content": verifier_prompt}])
             final_answer = extract_answer_from_response(verifier_response)
 
             if args.verbose:
-                cfg_logger.debug("Problem %d - Verifier response:\n%s\nExtracted final answer: %s",
-                                 problem_idx + 1, verifier_response, final_answer)
+                cfg_logger.debug("\n[VERIFIER RESPONSE]\n%s", verifier_response)
+                cfg_logger.debug("\n[EXTRACTED FINAL ANSWER]: %s", final_answer)
+                cfg_logger.debug("-" * 100)
 
             episodic_memory.update(formatted_problem, best_response)
             episodic_memory.save_memory(memory_file)
@@ -669,9 +708,21 @@ def process_config(config: str, args) -> Dict[str, Any]:
             if is_correct:
                 correct_count += 1
 
+            if args.verbose:
+                cfg_logger.debug("\n" + "=" * 100)
+                cfg_logger.debug("PROBLEM %d/%d - FINAL RESULT", problem_idx + 1, total)
+                cfg_logger.debug("=" * 100)
+                cfg_logger.debug("Final Answer:    %s", final_answer)
+                cfg_logger.debug("Ground Truth:    %s", correct_answer)
+                cfg_logger.debug("Is Correct:      %s", "✓ YES" if is_correct else "✗ NO")
+                cfg_logger.debug("Running Correct: %d/%d (%.2f%%)", 
+                               correct_count, problem_idx + 1, 
+                               (correct_count / (problem_idx + 1)) * 100)
+                cfg_logger.debug("=" * 100 + "\n")
+
             all_responses.append({
                 "problem": formatted_problem,
-                "subject": data.get("subject", config),
+                "subject": data.get("Subject", config),
                 "planner_response": planner_response,
                 "dynamic_agent_responses(upon convergence)": agent_responses,
                 "judge_responses(upon convergence)": judge_responses,
@@ -681,15 +732,11 @@ def process_config(config: str, args) -> Dict[str, Any]:
                 "is_correct": is_correct
             })
 
-            if args.verbose:
-                cfg_logger.debug("Problem %d - Final result -> final_answer=%s ground_truth=%s is_correct=%s",
-                                 problem_idx + 1, final_answer, correct_answer, is_correct)
-
         except Exception as e:
             logger.error(f"[{config}] Error processing problem {problem_idx + 1}/{total}: {e}")
             all_responses.append({
                 "problem": formatted_problem,
-                "subject": data.get("subject", config),
+                "subject": data.get("Subject", config),
                 "planner_response": f"ERROR: {str(e)}",
                 "final_answer": "ERROR",
                 "ground_truth": correct_answer,
@@ -697,10 +744,13 @@ def process_config(config: str, args) -> Dict[str, Any]:
                 "error": str(e)
             })
             if args.verbose:
-                cfg_logger.exception("Problem %d - Exception processing problem: %s", problem_idx + 1, e)
-            # continue to next problem
+                cfg_logger.debug("\n" + "!" * 100)
+                cfg_logger.debug("ERROR - Problem %d/%d", problem_idx + 1, total)
+                cfg_logger.debug("!" * 100)
+                cfg_logger.exception("Exception details: %s", e)
+                cfg_logger.debug("!" * 100 + "\n")
 
-        # Periodic simple progress print when running parallel 
+        # Periodic progress print when running parallel 
         if args.parallel and (problem_idx + 1) % 10 == 0:
             print(f"[{config}] processed {problem_idx + 1}/{total} problems (correct so far: {correct_count})")
 
@@ -726,7 +776,15 @@ def process_config(config: str, args) -> Dict[str, Any]:
 
     print(f"Finished config: {config} -> total={len(all_responses)}, correct={correct_count}, accuracy={accuracy*100:.2f}%")
 
-    # clean up handler so other configs don't get duplicate logs
+    if args.verbose:
+        cfg_logger.debug("\n" + "=" * 100)
+        cfg_logger.debug("CONFIG COMPLETED: %s", config)
+        cfg_logger.debug("Total Problems: %d", len(all_responses))
+        cfg_logger.debug("Correct: %d", correct_count)
+        cfg_logger.debug("Accuracy: %.2f%%", accuracy * 100)
+        cfg_logger.debug("=" * 100)
+
+    # clean up handler
     if handler_added and verbose_handler:
         cfg_logger.removeHandler(verbose_handler)
         cfg_logger.propagate = True
